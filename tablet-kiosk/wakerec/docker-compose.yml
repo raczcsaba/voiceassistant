@@ -1,0 +1,14 @@
+# Temporary: wake word recording page for the kiosk tablet, LAN only (https://192.168.1.121:8445, self-signed).
+# Recordings land in ./data/r<round>/. Remove the stack once the model is trained.
+services:
+  wakerec:
+    image: python:3.12-alpine
+    container_name: wakerec
+    restart: unless-stopped
+    command: python -u /app/server.py
+    volumes:
+      - ./app:/app:ro
+      - ./certs:/certs:ro
+      - ./data:/data
+    ports:
+      - "8445:8445"

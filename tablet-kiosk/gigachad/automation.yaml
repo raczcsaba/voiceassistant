@@ -1,0 +1,25 @@
+# Meme, tablet only. The tablet's wake word 1 is the plain "Claude" model (tablet-kiosk/wakeword/mww/claude.*,
+# trained on LXC 113 /opt/voice/train/claude-mww); wake word 2 "Hey Claude" stays the real assistant.
+# When "Claude" wakes the tablet, cancel that voice turn at once and press input_button.claude_meme. The dashboard
+# resource claude-meme.js (HA /config/www, tablet only) then floats claude_fire.gif (make_meme.py) over the screen with
+# no card or background and plays ihtbtw.mp3 (10.5 s of "It Has To Be This Way", Platinum Mix, from 50.8 s), both
+# from HA /config/www. Old popup-card versions: gigachad.gif / gigachad_fire.gif (+ mp3s on the tablet's sounds dir).
+id: kiosk_tablet_gigachad
+alias: Kiosk tablet gigachad on "Claude"
+mode: single
+triggers:
+  - trigger: event
+    event_type: esphome.kiosk_satellite_voice
+    event_data:
+      event_type: started
+      device_id: 15c7df999c6889d55924ca3e9c501034  # kiosk tablet
+conditions:
+  - condition: template
+    value_template: "{{ (trigger.event.data.wake_word | default('')) | lower == 'claude' }}"
+actions:
+  - action: esphome.kiosk_tablet_vs_cancel
+    data: {}
+  - action: input_button.press  # claude-meme.js on the tablet's dashboards floats the GIF + plays the music
+    target:
+      entity_id: input_button.claude_meme
+  - delay: 10  # cooldown: one clip per detection

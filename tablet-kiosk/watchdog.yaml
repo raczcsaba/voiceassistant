@@ -1,0 +1,35 @@
+# Tablet watchdog: tells the user when the kiosk tablet is in trouble instead of finding it frozen in the morning.
+# Cause of the Dec 2026 freezes: Play Store auto-updates at night (dex recompiling) exhausted RAM; auto-update is now
+# off on the tablet. Silent push (low-importance channel) so it doesn't wake anyone.
+id: kiosk_tablet_watchdog
+alias: Kiosk tablet watchdog
+mode: single
+triggers:
+  - trigger: state
+    entity_id: assist_satellite.kiosk_tablet_assist_satellite
+    to: unavailable
+    for: "00:15:00"
+    id: offline
+  - trigger: numeric_state
+    entity_id: sensor.kiosk_tablet_ram_available
+    below: 400
+    for: "00:05:00"
+    id: low_ram
+actions:
+  - variables:
+      msg: >-
+        {% if trigger.id == 'offline' %}Kiosk tablet unreachable for 15 min (frozen or off Wi-Fi). Hold power ~15 s to restart.
+        {% else %}Kiosk tablet free RAM {{ states('sensor.kiosk_tablet_ram_available') }} MB for 5 min; it may freeze soon.{% endif %}
+  - action: persistent_notification.create
+    data:
+      title: Kiosk tablet
+      message: "{{ msg }}"
+      notification_id: kiosk_tablet_watchdog
+  - action: notify.mobile_app_pixel_9
+    data:
+      title: Kiosk tablet
+      message: "{{ msg }}"
+      data:
+        channel: Kiosk watchdog
+        importance: low
+        tag: kiosk_tablet_watchdog

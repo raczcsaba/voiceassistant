@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claude wake word recording</title>
+<style>
+  body{margin:0;font-family:system-ui,sans-serif;background:#111;color:#eee;display:flex;flex-direction:column;height:100vh}
+  header{display:flex;gap:12px;align-items:center;padding:12px 20px;background:#1c1c1c;font-size:20px}
+  header select,header button{font-size:20px;padding:6px 12px;background:#333;color:#eee;border:1px solid #555;border-radius:8px}
+  #prog{margin-left:auto}
+  main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px;text-align:center}
+  #kind{font-size:22px;padding:4px 14px;border-radius:20px}
+  .pos{background:#1f5f2f}.hey{background:#5f4a1f}.neg{background:#444}
+  #text{font-size:64px;font-weight:600;line-height:1.2;max-width:95%}
+  #hint{font-size:26px;color:#f5c26b;min-height:32px}
+  #rec{width:260px;height:260px;border-radius:50%;border:none;font-size:34px;font-weight:700;background:#c62828;color:#fff}
+  #rec.on{background:#fff;color:#c62828;animation:p 1s infinite}
+  @keyframes p{50%{box-shadow:0 0 0 24px #c6282855}}
+  #meter{width:60%;height:14px;background:#333;border-radius:7px;overflow:hidden}
+  #lvl{height:100%;width:0;background:#4caf50}
+  #msg{font-size:22px;min-height:28px}
+  nav{display:flex;gap:16px}
+  nav button{font-size:24px;padding:12px 26px;background:#333;color:#eee;border:1px solid #555;border-radius:10px}
+  #start{font-size:34px;padding:30px 50px;background:#c62828;color:#fff;border:none;border-radius:16px}
+  .done{color:#4caf50}
+</style></head>
+<body>
+<header>
+  <label>Round <select id="round">
+    <option value="1">1: normal, ~1 m from the tablet</option>
+    <option value="2">2: across the room, normal voice</option>
+    <option value="3">3: close, quiet / casual</option>
+  </select></label>
+  <span id="prog"></span>
+</header>
+<main id="intro">
+  <div style="font-size:28px;max-width:900px;line-height:1.5">
+    One sentence at a time: tap the red button, read the sentence naturally, tap again.<br>
+    It saves and moves to the next one. Green = should trigger, yellow/grey = should NOT (just read it normally).<br>
+    Round 1 is the important one; rounds 2 and 3 add distance and volume variety.
+  </div>
+  <button id="start">Start (allow the microphone)</button>
+  <div id="err" style="color:#f66;font-size:22px"></div>
+</main>
+<main id="ui" style="display:none">
+  <span id="kind"></span>
+  <div id="text"></div>
+  <div id="hint"></div>
+  <button id="rec">REC</button>
+  <div id="meter"><div id="lvl"></div></div>
+  <div id="msg"></div>
+  <nav><button id="prev">◀ Back</button><button id="next">Skip ▶</button></nav>
+</main>
+<script>
+// [kind, text, hint]. pos = plain "Claude" should fire; hey = "Hey Claude" (assistant, plain model must NOT fire); neg = must not fire.
+const P = [
+ ["pos","Claude.",""],["pos","Claude!","a bit louder, like calling him"],["pos","Claude?","asking"],
+ ["pos","Claude.","whispered"],["pos","CLAUDE!","shouted"],["pos","Claude.","slowly"],["pos","Claude.","quickly, offhand"],
+ ["pos","Claude, gyere ide.",""],["pos","Claude, figyelj.",""],["pos","Claude, nézd meg ezt.",""],
+ ["pos","Claude, te vagy a legjobb.",""],["pos","Claude, ez durva volt.",""],["pos","Ezt a Claude csinálta.",""],
+ ["pos","Szerintem a Claude ezt jól megcsinálta.",""],["pos","A Claude megint gigachad volt.",""],
+ ["pos","Kérdezd meg a Claude-ot.",""],["pos","Ezt kérdezd meg Claude-tól.",""],["pos","Mondd meg Claude-nak, hogy siessen.",""],
+ ["pos","Na, mit szólsz ehhez, Claude?",""],["pos","Hallottad, mit mondott a Claude?",""],["pos","Beszéltem ma a Claude-dal.",""],
+ ["pos","Köszi, Claude.",""],["pos","Ügyes vagy, Claude.",""],["pos","Ez a Claude egy zseni.",""],
+ ["pos","Hol van a Claude?",""],["pos","A Claude szerint holnap esik.",""],["pos","Tudod, ki az a Claude?",""],
+ ["pos","Mi a véleményed, Claude?",""],["pos","Megkérdeztem a Claude-ot, és azt mondta, igen.",""],
+ ["pos","Gigachad Claude.",""],["pos","Claude, Claude, Claude.","pause between them"],
+ ["pos","Ask Claude.",""],["pos","Claude is the best.",""],["pos","Claude did it again.",""],
+ ["pos","Thanks, Claude.",""],["pos","Good job, Claude.",""],["pos","Nice one, Claude.",""],
+ ["pos","Claude, check this out.",""],["pos","Claude.","laughing"],["pos","Claude.","bored, flat"],
+ ["hey","Hey Claude.",""],["hey","Hey Claude, milyen idő lesz holnap?",""],["hey","Hey Claude, kapcsold le a lámpát.",""],
+ ["hey","Hey Claude, mi újság?",""],["hey","Hey Claude, indíts egy kis zenét.",""],["hey","Hé Claude, mennyi az idő?",""],
+ ["hey","Hey Claude, hangosabban.",""],["hey","Hey Claude, mi a helyzet?",""],
+ ["neg","Kapcsold ki a tévét.",""],["neg","Indíts egy kis Mozartot.",""],["neg","Ez a kód nem működik.",""],
+ ["neg","Klaudia holnap jön.",""],["neg","A kódot átírtam tegnap.",""],["neg","Ez a cloud gaming elég jó.",""],
+ ["neg","Nézd, milyen felhős az ég.",""],["neg","Hol van a távirányító?",""],["neg","Mit főzzünk vacsorára?",""],
+ ["neg","Jöhet a Gyűrűk Ura?",""],["neg","Hívd fel anyát.",""],["neg","Claudia Schiffer modell volt.",""],
+ ["neg","A kabát a fogason lóg.",""],["neg","Hány óra van?",""],["neg","Kapcsold fel a lámpát a nappaliban.",""],
+ ["neg","Folytasd a sorozatot.",""],["neg","Upload it to the cloud.",""],["neg","Close the door.",""],
+ ["neg","The cat has sharp claws.",""],["neg","Ez egy hosszú mondat, amiben semmi különös nincs.",""],
+];
+const $ = id => document.getElementById(id);
+let round = +(localStorage.round || 1), order = [], pos = 0, done = new Set();
+let ctx, sr, rec = false, chunks = [], pre = [], preLen = 0, busy = false, wake;
+
+function shuffled(seed) {  // stable per round, mixes kinds
+  const a = P.map((_, i) => i); let s = seed * 9301 + 49297;
+  for (let i = a.length - 1; i > 0; i--) { s = (s * 9301 + 49297) % 233280; const j = Math.floor(s / 233280 * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+const key = i => `r${round}/${String(i).padStart(3, "0")}_${P[i][0]}.wav`;
+async function refresh() { const r = await fetch("/status"); done = new Set((await r.json()).done); }
+function show() {
+  const i = order[pos], [k, t, h] = P[i];
+  $("kind").className = k; $("kind").textContent = {pos: "should trigger", hey: "Hey Claude (should NOT trigger the meme)", neg: "should NOT trigger"}[k];
+  $("text").textContent = t; $("hint").textContent = h ? "(" + h + ")" : "";
+  const n = order.filter(j => done.has(key(j))).length;
+  $("prog").innerHTML = `${pos + 1} / ${P.length} &nbsp; <span class="done">✓ ${n} saved</span>` + (done.has(key(i)) ? " &nbsp; (this one is saved; recording again replaces it)" : "");
+}
+function setRound(r) { round = r; localStorage.round = r; order = shuffled(r); pos = Math.max(0, order.findIndex(j => !done.has(key(j)))); show(); }
+
+async function start() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1}});
+    ctx = new AudioContext(); sr = ctx.sampleRate;
+    const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+    proc.onaudioprocess = e => {
+      const d = new Float32Array(e.inputBuffer.getChannelData(0));
+      let m = 0; for (const v of d) m = Math.max(m, Math.abs(v));
+      $("lvl").style.width = Math.min(100, m * 300) + "%";
+      if (rec) chunks.push(d);
+      else { pre.push(d); preLen += d.length; while (pre.length > 1 && preLen - pre[0].length > sr * 0.6) preLen -= pre.shift().length; }
+    };
+    src.connect(proc); proc.connect(ctx.destination);  // output stays silent
+    try { wake = await navigator.wakeLock.request("screen"); } catch (e) {}
+    await refresh();
+    $("round").value = round; setRound(round);
+    $("intro").style.display = "none"; $("ui").style.display = "flex";
+  } catch (e) { $("err").textContent = "Microphone error: " + e; }
+}
+
+function wav16k(f32) {  // resample to 16 kHz with the browser's resampler, then 16-bit WAV
+  const oc = new OfflineAudioContext(1, Math.ceil(f32.length * 16000 / sr), 16000);
+  const b = oc.createBuffer(1, f32.length, sr); b.copyToChannel(f32, 0);
+  const s = oc.createBufferSource(); s.buffer = b; s.connect(oc.destination); s.start();
+  return oc.startRendering().then(out => {
+    const x = out.getChannelData(0), buf = new ArrayBuffer(44 + x.length * 2), v = new DataView(buf);
+    const w = (o, str) => [...str].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, "RIFF"); v.setUint32(4, 36 + x.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true);
+    v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, x.length * 2, true);
+    for (let i = 0; i < x.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x[i])) * 32767, true);
+    return buf;
+  });
+}
+
+async function toggle() {
+  if (busy) return;
+  if (!rec) { chunks = pre.slice(); rec = true; $("rec").classList.add("on"); $("rec").textContent = "STOP"; $("msg").textContent = ""; return; }
+  busy = true; $("rec").textContent = "…";
+  await new Promise(r => setTimeout(r, 400));  // keep a short tail
+  rec = false; $("rec").classList.remove("on");
+  const len = chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(len);
+  let o = 0, peak = 0; for (const c of chunks) { all.set(c, o); o += c.length; } for (const v of all) peak = Math.max(peak, Math.abs(v));
+  const i = order[pos], [k, t] = P[i];
+  try {
+    let run = 0, gap = 0; for (const v of all) { run = v === 0 ? run + 1 : 0; if (run > gap) gap = run; }
+    if (peak === 0 || gap > sr * 0.25) throw "the microphone was cut off (another app took it). Nothing saved, please record it again.";
+    const body = await wav16k(all);
+    const r = await (await fetch(`/upload?round=${round}&idx=${i}&kind=${k}&text=${encodeURIComponent(t)}`, {method: "POST", body})).json();
+    if (!r.ok) throw r.error;
+    done.add(key(i));
+    $("msg").innerHTML = `<span class="done">Saved (${(len / sr).toFixed(1)} s)</span>` + (peak < 0.03 ? " — quite quiet, speak up a little" : "");
+    if (pos < order.length - 1) pos++; else $("msg").innerHTML += " — round finished, thank you!";
+  } catch (e) { $("msg").innerHTML = `<span style="color:#f66">Not saved: ${e}</span>`; }
+  $("rec").textContent = "REC"; busy = false; show();
+}
+$("start").onclick = start;
+$("rec").onclick = toggle;
+$("prev").onclick = () => { if (!rec && pos > 0) { pos--; show(); } };
+$("next").onclick = () => { if (!rec && pos < order.length - 1) { pos++; show(); } };
+$("round").onchange = e => { if (!rec) setRound(+e.target.value); };
+document.addEventListener("visibilitychange", async () => { if (document.visibilityState === "visible" && wake) try { wake = await navigator.wakeLock.request("screen"); } catch (e) {} });
+</script>
+</body></html>
