@@ -1,7 +1,8 @@
 // Screensaver card for the kiosks (S20 phone, Redmi tablet): clocks, canvas effects, GPU scenes and an Immich photo frame.
 // Card options: entity (input_select holding the style, default input_select.amoled_saver_style),
 // dismiss (switch turned off by a tap, for kiosks whose screensaver lets taps through), gl_scale (render
-// resolution of the GPU scenes, default 0.5), photo_seconds (Immich slide time, default 20).
+// resolution of the GPU scenes, default 0.5), photo_seconds (Immich slide time, default 20), fps (animation
+// frame cap, default and max 30; lower it on devices that run the saver all day).
 // ?style=<name> overrides the style for testing.
 const STYLE_ENTITY = "input_select.amoled_saver_style";
 const WEATHER = "weather.forecast_home";
@@ -1069,6 +1070,12 @@ class AmoledSaver extends HTMLElement {
     return STYLES.includes(s) ? s : "Minimal";
   }
 
+  // Minimum ms between frames: the fps option (default 30, max 30). 2026-12-05: the S20 ran Northern Lights
+  // at 30 fps day and night, ~3 cores + GPU, load 14-18, and wedged after 5 days.
+  get _frameMs() {
+    return 1000 / Math.max(1, Math.min(30, Number(this._config?.fps) || 30)) - 2;
+  }
+
   // Moves everything a little every minute so no pixel stays lit in one place
   _drift() {
     const d = this.shadowRoot?.getElementById("drift");
@@ -1087,7 +1094,7 @@ class AmoledSaver extends HTMLElement {
     if (style === PHOTOS) this._photoStart(); else if (this._ph) this._photoStop();
     const glc = this.shadowRoot.getElementById("gl");
     if (style in GL_FX) {
-      if (this._last && ts - this._last < 32) return;
+      if (this._last && ts - this._last < this._frameMs) return;
       this._last = ts;
       glc.style.display = "block"; cv.style.display = "none";
       const scale = Math.min(1, this._config?.gl_scale || 0.5), dpr = window.devicePixelRatio || 1;
@@ -1107,7 +1114,7 @@ class AmoledSaver extends HTMLElement {
       if (this._fxName) { cv.getContext("2d").clearRect(0, 0, cv.width, cv.height); this._fxName = null; }
       return;
     }
-    if (this._last && ts - this._last < 32) return;
+    if (this._last && ts - this._last < this._frameMs) return;
     const dt = Math.min(100, this._last ? ts - this._last : 33);
     this._last = ts;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5), w = cv.clientWidth, h = cv.clientHeight;
